@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import type { MenuItem, OrderRecord, PaymentStatus } from '../shared/types.ts';
+import { fetchJson } from '../lib/apiClient.ts';
 
 interface CounterOrderModalProps {
   menu: MenuItem[];
@@ -84,7 +85,7 @@ export function CounterOrderModal({
     setSubmitting(true);
 
     try {
-      const res = await fetch('/api/admin/orders', {
+      const data = await fetchJson<{ order?: OrderRecord }>('/api/admin/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -99,9 +100,8 @@ export function CounterOrderModal({
           idempotencyKey,
         }),
       });
-      const data = (await res.json()) as { order?: OrderRecord; error?: string };
-      if (!res.ok || !data.order) {
-        throw new Error(data.error || 'Could not create counter order.');
+      if (!data.order) {
+        throw new Error('Could not create counter order.');
       }
       onCreated(data.order);
       onClose();

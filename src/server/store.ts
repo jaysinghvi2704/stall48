@@ -6,7 +6,7 @@ import type {
   OrderSource,
   PaymentMethod,
   PaymentStatus,
-} from '../shared/types.ts';
+} from '../shared/types.js';
 
 interface DbMenuRow {
   id: string;

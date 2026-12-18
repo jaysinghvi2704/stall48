@@ -27,6 +27,7 @@ import type {
   PaymentMethod,
   PaymentStatus,
 } from '../shared/types.ts';
+import { fetchJson } from '../lib/apiClient.ts';
 import { getSupabaseClient } from '../lib/supabaseClient.ts';
 import { orderSoundEngine } from '../utils/orderSound.ts';
 import { CounterOrderModal } from './CounterOrderModal.tsx';
@@ -142,10 +143,9 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
       return;
     }
     try {
-      const res = await fetch('/api/auth/status', {
+      const status = await fetchJson<AuthStatusResponse>('/api/auth/status', {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
-      const status = (await res.json()) as AuthStatusResponse;
       if (!status.authenticated || !status.authorized) {
         const sb = await getSupabaseClient();
         await sb.auth.signOut();
@@ -226,12 +226,13 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
   // Load menu once authorized
   useEffect(() => {
     if (!authStatus?.authorized) return;
-    fetch('/api/menu')
-      .then((res) => res.json())
-      .then((data: { items?: MenuItem[] }) => {
+    fetchJson<{ items?: MenuItem[] }>('/api/menu')
+      .then((data) => {
         if (data.items) setMenu(data.items);
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        setActionError(err instanceof Error ? err.message : 'Unable to load menu items.');
+      });
   }, [authStatus?.authorized]);
 
   const applyAckFlag = useCallback((order: OrderRecord): OrderRecord => {
@@ -250,12 +251,11 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
 
   const syncAllOrders = useCallback(
     async (token: string, isReconnectSync: boolean) => {
-      const res = await fetch('/api/admin/orders', {
+      const data = await fetchJson<{ orders?: OrderRecord[] }>('/api/admin/orders', {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = (await res.json()) as { orders?: OrderRecord[]; error?: string };
-      if (!res.ok || !data.orders) {
-        throw new Error(data.error || 'Failed to fetch orders.');
+      if (!data.orders) {
+        throw new Error('Failed to fetch orders.');
       }
 
       const incoming = data.orders.map(applyAckFlag);
@@ -328,11 +328,10 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
             if (!newId) return;
 
             try {
-              const res = await fetch(`/api/admin/orders/${newId}`, {
+              const data = await fetchJson<{ order?: OrderRecord }>(`/api/admin/orders/${newId}`, {
                 headers: { Authorization: `Bearer ${authToken}` },
               });
-              const data = (await res.json()) as { order?: OrderRecord };
-              if (!res.ok || !data.order || unmounted) return;
+              if (!data.order || unmounted) return;
 
               const fullOrder = applyAckFlag(data.order);
               setOrders((prev) => mergeOrdersSorted([fullOrder, ...prev]));
@@ -361,11 +360,10 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
             if (!updatedId) return;
 
             try {
-              const res = await fetch(`/api/admin/orders/${updatedId}`, {
+              const data = await fetchJson<{ order?: OrderRecord }>(`/api/admin/orders/${updatedId}`, {
                 headers: { Authorization: `Bearer ${authToken}` },
               });
-              const data = (await res.json()) as { order?: OrderRecord };
-              if (!res.ok || !data.order || unmounted) return;
+              if (!data.order || unmounted) return;
 
               const updated = applyAckFlag(data.order);
               setOrders((prev) => mergeOrdersSorted(prev.map((o) => (o.id === updated.id ? updated : o))));
@@ -519,7 +517,7 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
     setActionBusyId(orderId);
     setActionError(null);
     try {
-      const res = await fetch(`/api/admin/orders/${orderId}/payment`, {
+      const data = await fetchJson<{ order?: OrderRecord }>(`/api/admin/orders/${orderId}/payment`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -527,9 +525,8 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
         },
         body: JSON.stringify({ paymentMethod, paymentStatus }),
       });
-      const data = (await res.json()) as { order?: OrderRecord; error?: string };
-      if (!res.ok || !data.order) {
-        throw new Error(data.error || 'Unable to update payment status.');
+      if (!data.order) {
+        throw new Error('Unable to update payment status.');
       }
       acknowledgeOrder(orderId);
       const updated = applyAckFlag(data.order);
@@ -547,7 +544,7 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
     setActionBusyId(item.id);
     setActionError(null);
     try {
-      const res = await fetch(`/api/admin/menu/${item.id}`, {
+      const data = await fetchJson<{ item?: MenuItem }>(`/api/admin/menu/${item.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -555,9 +552,8 @@ export function AdminDashboardView({ onBackToCustomer }: AdminDashboardViewProps
         },
         body: JSON.stringify({ isAvailable: !item.isAvailable }),
       });
-      const data = (await res.json()) as { item?: MenuItem; error?: string };
-      if (!res.ok || !data.item) {
-        throw new Error(data.error || 'Unable to update item availability.');
+      if (!data.item) {
+        throw new Error('Unable to update item availability.');
       }
       setMenu((prev) => prev.map((m) => (m.id === data.item!.id ? data.item! : m)));
     } catch (err) {

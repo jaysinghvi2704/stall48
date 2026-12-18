@@ -1,18 +1,15 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { fetchJson } from './apiClient.ts';
 
 let clientPromise: Promise<SupabaseClient> | null = null;
 
 export async function getSupabaseClient(): Promise<SupabaseClient> {
   if (!clientPromise) {
     clientPromise = (async () => {
-      const res = await fetch('/api/public-config');
-      if (!res.ok) {
-        throw new Error('Unable to load Supabase public configuration.');
-      }
-      const cfg = (await res.json()) as {
+      const cfg = await fetchJson<{
         supabaseUrl?: string;
         supabaseAnonKey?: string;
-      };
+      }>('/api/public-config');
       if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
         throw new Error('Supabase public credentials are not configured.');
       }

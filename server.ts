@@ -3,50 +3,21 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import http from 'http';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
-import { StallStore, ValidationError } from './src/server/store.ts';
+import {
+  handleAdminOrderById,
+  handleAdminOrdersCollection,
+  handleAdminUpdateMenu,
+  handleAdminUpdatePayment,
+  handleAuthStatus,
+  handleGetMenu,
+  handlePlaceOrder,
+  handlePublicConfig,
+  sendJson,
+  type ApiRequest,
+  type ApiResponse,
+} from './src/server/apiHandlers.js';
 
 const PORT = 3000;
-const store = new StallStore();
-
-function extractBearerToken(req: Request): string {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    return authHeader.slice('Bearer '.length).trim();
-  }
-  return '';
-}
-
-interface AuthedRequest extends Request {
-  adminToken?: string;
-  adminEmail?: string;
-  adminUserId?: string;
-}
-
-async function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): Promise<void> {
-  try {
-    const token = extractBearerToken(req);
-    if (!token) {
-      res.status(401).json({ error: 'Authentication required.' });
-      return;
-    }
-    const authResult = await store.verifyAdminAccess(token);
-    if (!authResult.authenticated) {
-      res.status(401).json({ error: authResult.reason || 'Invalid or expired session.' });
-      return;
-    }
-    if (!authResult.authorized) {
-      res.status(403).json({ error: authResult.reason || 'Admin authorization denied.' });
-      return;
-    }
-    req.adminToken = token;
-    req.adminEmail = authResult.email ?? undefined;
-    req.adminUserId = authResult.userId ?? undefined;
-    next();
-  } catch (err) {
-    console.error('Admin verification error:', err);
-    res.status(401).json({ error: 'Authentication failed.' });
-  }
-}
 
 async function startServer() {
   const app = express();
@@ -57,163 +28,64 @@ async function startServer() {
 
   // ==================== PUBLIC CONFIG & CUSTOMER ENDPOINTS ====================
 
-  app.get('/api/public-config', (_req, res) => {
-    res.json(store.getPublicConfig());
+  app.get('/api/public-config', (req, res) => {
+    void handlePublicConfig(req as unknown as ApiRequest, res as unknown as ApiResponse);
   });
 
-  app.get('/api/menu', async (_req, res) => {
-    try {
-      const items = await store.getMenu();
-      res.json({ items });
-    } catch (err) {
-      console.error('Error loading menu:', err);
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Unable to load menu items.' });
-    }
+  app.get('/api/menu', (req, res) => {
+    void handleGetMenu(req as unknown as ApiRequest, res as unknown as ApiResponse);
   });
 
-  app.post('/api/orders', async (req, res) => {
-    try {
-      const { customerName, customerMobile, items, idempotencyKey } = req.body ?? {};
-      const order = await store.placeCustomerOrder({
-        customerName,
-        customerMobile,
-        items,
-        idempotencyKey,
-      });
-
-      res.status(201).json({
-        order: {
-          id: order.id,
-          orderSequence: order.orderSequence,
-          orderNumber: order.orderNumber,
-          customerName: order.customerName,
-          customerMobile: order.customerMobile,
-          items: order.items,
-          subtotal: order.subtotal,
-          totalAmount: order.totalAmount,
-          orderSource: order.orderSource,
-          paymentMethod: order.paymentMethod,
-          paymentStatus: order.paymentStatus,
-          createdAt: order.createdAt,
-        },
-      });
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      console.error('Customer order placement failed:', err);
-      res.status(500).json({ error: 'Could not place order. Please try again.' });
-    }
+  app.post('/api/orders', (req, res) => {
+    void handlePlaceOrder(req as unknown as ApiRequest, res as unknown as ApiResponse);
   });
 
   // ==================== ADMIN AUTH VERIFICATION ====================
 
-  app.get('/api/auth/status', async (req, res) => {
-    try {
-      const token = extractBearerToken(req);
-      const status = await store.verifyAdminAccess(token);
-      res.json(status);
-    } catch (err) {
-      console.error('Auth status check failed:', err);
-      res.status(500).json({ error: 'Unable to verify admin status.' });
-    }
+  app.get('/api/auth/status', (req, res) => {
+    void handleAuthStatus(req as unknown as ApiRequest, res as unknown as ApiResponse);
   });
 
   // ==================== ADMIN ORDER & MENU ENDPOINTS ====================
 
-  app.get('/api/admin/orders', requireAdmin, async (req: AuthedRequest, res) => {
-    try {
-      const orders = await store.listAdminOrders(req.adminToken!);
-      res.json({ orders });
-    } catch (err) {
-      console.error('Admin fetch orders failed:', err);
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to fetch orders.' });
-    }
+  app.get('/api/admin/orders', (req, res) => {
+    void handleAdminOrdersCollection(req as unknown as ApiRequest, res as unknown as ApiResponse);
   });
 
-  app.get('/api/admin/orders/:id', requireAdmin, async (req: AuthedRequest, res) => {
-    try {
-      const order = await store.getAdminOrderById(req.adminToken!, req.params.id);
-      res.json({ order });
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      console.error('Admin fetch single order failed:', err);
-      res.status(500).json({ error: 'Failed to fetch order details.' });
-    }
+  app.post('/api/admin/orders', (req, res) => {
+    void handleAdminOrdersCollection(req as unknown as ApiRequest, res as unknown as ApiResponse);
   });
 
-  app.post('/api/admin/orders', requireAdmin, async (req: AuthedRequest, res) => {
-    try {
-      const {
-        customerName,
-        customerMobile,
-        items,
-        paymentMethod,
-        paymentStatus,
-        idempotencyKey,
-      } = req.body ?? {};
-
-      const order = await store.createCounterOrder(req.adminToken!, {
-        customerName,
-        customerMobile,
-        items,
-        paymentMethod,
-        paymentStatus,
-        idempotencyKey,
-      });
-
-      res.status(201).json({ order });
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      console.error('Counter order creation failed:', err);
-      res.status(500).json({ error: 'Failed to create counter order.' });
-    }
+  app.get('/api/admin/orders/:id', (req, res) => {
+    void handleAdminOrderById(req as unknown as ApiRequest, res as unknown as ApiResponse);
   });
 
-  app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req: AuthedRequest, res) => {
-    try {
-      const { paymentMethod, paymentStatus } = req.body ?? {};
-      const order = await store.updateOrderPayment(
-        req.adminToken!,
-        req.params.id,
-        paymentMethod,
-        paymentStatus,
-      );
-      res.json({ order });
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      console.error('Order payment update failed:', err);
-      res.status(500).json({ error: 'Failed to update order payment.' });
-    }
+  app.patch('/api/admin/orders/:id/payment', (req, res) => {
+    void handleAdminUpdatePayment(req as unknown as ApiRequest, res as unknown as ApiResponse);
   });
 
-  app.patch('/api/admin/menu/:id', requireAdmin, async (req: AuthedRequest, res) => {
-    try {
-      const { isAvailable } = req.body ?? {};
-      if (typeof isAvailable !== 'boolean') {
-        res.status(400).json({ error: 'isAvailable boolean is required.' });
-        return;
-      }
-      const item = await store.setMenuAvailability(req.adminToken!, req.params.id, isAvailable);
-      res.json({ item });
-    } catch (err) {
-      if (err instanceof ValidationError) {
-        res.status(err.statusCode).json({ error: err.message });
-        return;
-      }
-      console.error('Menu availability update failed:', err);
-      res.status(500).json({ error: 'Failed to update menu availability.' });
+  app.patch('/api/admin/menu/:id', (req, res) => {
+    void handleAdminUpdateMenu(req as unknown as ApiRequest, res as unknown as ApiResponse);
+  });
+
+  // Ensure unknown /api/* paths always return JSON 404 (never HTML)
+  app.all('/api/*', (_req, res) => {
+    sendJson(res as unknown as ApiResponse, 404, { error: 'API endpoint not found.' });
+  });
+
+  // Ensure JSON parse / API middleware errors always return JSON (never Express HTML error pages)
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (
+      err &&
+      typeof err === 'object' &&
+      'type' in err &&
+      (err as { type?: string }).type === 'entity.parse.failed'
+    ) {
+      sendJson(res as unknown as ApiResponse, 400, { error: 'Invalid JSON request body.' });
+      return;
     }
+    const message = err instanceof Error ? err.message : 'Unexpected server error.';
+    sendJson(res as unknown as ApiResponse, 500, { error: message });
   });
 
   // ==================== VITE / STATIC SPA SERVING ====================

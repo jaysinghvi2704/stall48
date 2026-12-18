@@ -11,6 +11,7 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import type { MenuItem, OrderRecord } from '../shared/types.ts';
+import { fetchJson } from '../lib/apiClient.ts';
 import { MenuArtwork } from './MenuArtwork.tsx';
 
 interface CustomerOrderingViewProps {
@@ -68,10 +69,9 @@ export function CustomerOrderingView({ onOpenAdmin }: CustomerOrderingViewProps)
       setMenuLoading(true);
       setMenuError(null);
       try {
-        const res = await fetch('/api/menu');
-        const data = (await res.json()) as { items?: MenuItem[]; error?: string };
-        if (!res.ok || !data.items) {
-          throw new Error(data.error || 'Failed to load stall menu.');
+        const data = await fetchJson<{ items?: MenuItem[] }>('/api/menu');
+        if (!Array.isArray(data.items)) {
+          throw new Error('Unexpected menu response from server.');
         }
         if (active) {
           setMenu(data.items);
@@ -240,7 +240,7 @@ export function CustomerOrderingView({ onOpenAdmin }: CustomerOrderingViewProps)
 
     try {
       // Reuse the same UUID idempotencyKey if retrying this exact checkout attempt
-      const response = await fetch('/api/orders', {
+      const data = await fetchJson<{ order?: OrderRecord }>('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -253,10 +253,8 @@ export function CustomerOrderingView({ onOpenAdmin }: CustomerOrderingViewProps)
           idempotencyKey,
         }),
       });
-
-      const data = (await response.json()) as { order?: OrderRecord; error?: string };
-      if (!response.ok || !data.order) {
-        throw new Error(data.error || 'Could not save your order. Please try again.');
+      if (!data.order) {
+        throw new Error('Could not save your order. Please try again.');
       }
 
       setConfirmedOrder(data.order);
