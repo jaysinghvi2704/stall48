@@ -1,0 +1,6 @@
+{
+  "name": "Pushp Baal Mela 6.0 — Food Stall",
+  "description": "Mobile-first QR food ordering and real-time admin order management system for Pushp Baal Mela 6.0.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
