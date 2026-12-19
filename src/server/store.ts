@@ -127,13 +127,21 @@ export class StallStore {
 
   constructor() {
     this.supabaseUrl = process.env['SUPABASE_URL']?.trim() ?? '';
-    this.supabaseAnonKey = process.env['SUPABASE_ANON_KEY']?.trim() ?? '';
-    this.supabaseServiceKey = process.env['SUPABASE_SERVICE_ROLE_KEY']?.trim() ?? '';
+    this.supabaseAnonKey = (
+      process.env['SUPABASE_PUBLISHABLE_KEY'] ||
+      process.env['SUPABASE_ANON_KEY'] ||
+      ''
+    ).trim();
+    this.supabaseServiceKey = (
+      process.env['SUPABASE_SECRET_KEY'] ||
+      process.env['SUPABASE_SERVICE_ROLE_KEY'] ||
+      ''
+    ).trim();
     this.adminEmail = process.env['ADMIN_EMAIL']?.trim().toLowerCase() ?? '';
 
     if (!this.supabaseUrl || !this.supabaseAnonKey || !this.supabaseServiceKey) {
       throw new Error(
-        'Missing required Supabase environment variables (SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY).',
+        'Missing required Supabase environment variables (SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY / SUPABASE_ANON_KEY, SUPABASE_SECRET_KEY / SUPABASE_SERVICE_ROLE_KEY).',
       );
     }
 
